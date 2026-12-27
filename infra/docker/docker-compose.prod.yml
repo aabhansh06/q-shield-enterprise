@@ -1,0 +1,163 @@
+# Production Docker Compose topology for Q-Shield Enterprise (Modular Monolith)
+# Usage: docker compose --env-file .env.prod -f infra/docker/docker-compose.prod.yml up -d
+# Never commit real credentials or .env.prod files to source control.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    networks:
+      - qshield_data
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB must be set}
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER must be set}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
+    volumes:
+      - qshield_postgres_data:/var/lib/postgresql/data
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 2G
+
+  migrate:
+    build:
+      context: ../../backend
+      dockerfile: Dockerfile
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - qshield_data
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      QSHIELD_ENVIRONMENT: production
+      QSHIELD_LOG_FORMAT: json
+      QSHIELD_SECRET_KEY: ${QSHIELD_SECRET_KEY:?QSHIELD_SECRET_KEY must be set}
+      QSHIELD_DATABASE_URL: ${QSHIELD_DATABASE_URL:?QSHIELD_DATABASE_URL must be set}
+      QSHIELD_TRUSTED_HOSTS: ${QSHIELD_TRUSTED_HOSTS:?QSHIELD_TRUSTED_HOSTS must be set}
+      QSHIELD_CORS_ALLOWED_ORIGINS: ${QSHIELD_CORS_ALLOWED_ORIGINS:-[]}
+      QSHIELD_AUTH_JWKS_URL: ${QSHIELD_AUTH_JWKS_URL:?QSHIELD_AUTH_JWKS_URL must be set}
+      QSHIELD_AUTH_ISSUER: ${QSHIELD_AUTH_ISSUER:?QSHIELD_AUTH_ISSUER must be set}
+      QSHIELD_AUTH_AUDIENCE: ${QSHIELD_AUTH_AUDIENCE:?QSHIELD_AUTH_AUDIENCE must be set}
+      QSHIELD_VAULT_KEK_SECRET: ${QSHIELD_VAULT_KEK_SECRET:?QSHIELD_VAULT_KEK_SECRET must be set}
+      QSHIELD_VAULT_STORAGE_DIR: /var/lib/qshield/vault
+      QSHIELD_STRICT_STARTUP_VALIDATION: "true"
+
+  backend:
+    build:
+      context: ../../backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    networks:
+      - qshield_data
+      - qshield_edge
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=128m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - qshield_vault_data:/var/lib/qshield/vault
+    environment:
+      QSHIELD_ENVIRONMENT: production
+      QSHIELD_DEBUG: "false"
+      QSHIELD_DB_ECHO: "false"
+      QSHIELD_LOG_LEVEL: ${QSHIELD_LOG_LEVEL:-INFO}
+      QSHIELD_LOG_FORMAT: json
+      QSHIELD_SECRET_KEY: ${QSHIELD_SECRET_KEY:?QSHIELD_SECRET_KEY must be set}
+      QSHIELD_DATABASE_URL: ${QSHIELD_DATABASE_URL:?QSHIELD_DATABASE_URL must be set}
+      QSHIELD_DB_POOL_SIZE: ${QSHIELD_DB_POOL_SIZE:-10}
+      QSHIELD_DB_MAX_OVERFLOW: ${QSHIELD_DB_MAX_OVERFLOW:-20}
+      QSHIELD_DB_POOL_TIMEOUT_SECONDS: ${QSHIELD_DB_POOL_TIMEOUT_SECONDS:-30}
+      QSHIELD_DB_CONNECT_TIMEOUT_SECONDS: ${QSHIELD_DB_CONNECT_TIMEOUT_SECONDS:-10}
+      QSHIELD_DB_STATEMENT_TIMEOUT_MS: ${QSHIELD_DB_STATEMENT_TIMEOUT_MS:-30000}
+      QSHIELD_TRUSTED_HOSTS: ${QSHIELD_TRUSTED_HOSTS:?QSHIELD_TRUSTED_HOSTS must be set}
+      QSHIELD_CORS_ALLOWED_ORIGINS: ${QSHIELD_CORS_ALLOWED_ORIGINS:?QSHIELD_CORS_ALLOWED_ORIGINS must be set}
+      QSHIELD_PROXY_HEADERS_ENABLED: ${QSHIELD_PROXY_HEADERS_ENABLED:-false}
+      QSHIELD_TRUSTED_PROXY_IPS: ${QSHIELD_TRUSTED_PROXY_IPS:-["127.0.0.1","::1"]}
+      QSHIELD_RATE_LIMIT_ENABLED: ${QSHIELD_RATE_LIMIT_ENABLED:-true}
+      QSHIELD_RATE_LIMIT_REQUESTS_PER_MINUTE: ${QSHIELD_RATE_LIMIT_REQUESTS_PER_MINUTE:-240}
+      QSHIELD_METRICS_ENABLED: ${QSHIELD_METRICS_ENABLED:-true}
+      QSHIELD_AUDIT_PERSISTENCE_ENABLED: "true"
+      QSHIELD_HSTS_MAX_AGE_SECONDS: ${QSHIELD_HSTS_MAX_AGE_SECONDS:-31536000}
+      QSHIELD_STRICT_STARTUP_VALIDATION: "true"
+      QSHIELD_MAX_REQUEST_BODY_BYTES: ${QSHIELD_MAX_REQUEST_BODY_BYTES:-10485760}
+      QSHIELD_TLS_LAB_ALLOW_PRIVATE_NETWORKS: "false"
+      QSHIELD_AUTH_JWKS_URL: ${QSHIELD_AUTH_JWKS_URL:?QSHIELD_AUTH_JWKS_URL must be set}
+      QSHIELD_AUTH_ISSUER: ${QSHIELD_AUTH_ISSUER:?QSHIELD_AUTH_ISSUER must be set}
+      QSHIELD_AUTH_AUDIENCE: ${QSHIELD_AUTH_AUDIENCE:?QSHIELD_AUTH_AUDIENCE must be set}
+      QSHIELD_VAULT_KEK_SECRET: ${QSHIELD_VAULT_KEK_SECRET:?QSHIELD_VAULT_KEK_SECRET must be set}
+      QSHIELD_VAULT_STORAGE_DIR: /var/lib/qshield/vault
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; r = urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/ready', timeout=4); assert r.status == 200"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 2G
+
+  frontend:
+    build:
+      context: ../..
+      dockerfile: frontend/Dockerfile
+      args:
+        VITE_API_BASE_URL: /api/v1
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - qshield_edge
+    ports:
+      - "127.0.0.1:8080:8080"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+      - /var/cache/nginx:rw,noexec,nosuid,size=64m
+      - /var/run:rw,noexec,nosuid,size=16m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+
+networks:
+  qshield_data:
+    driver: bridge
+    internal: true
+  qshield_edge:
+    driver: bridge
+
+volumes:
+  qshield_postgres_data:
+  qshield_vault_data:

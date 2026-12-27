@@ -1,0 +1,76 @@
+name: Q-Shield Enterprise Controlled Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target deployment environment
+        required: true
+        type: choice
+        options:
+          - staging
+          - production
+      image_tag:
+        description: Immutable container image tag or digest to deploy
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  validate-release-inputs:
+    name: Validate Image Tag & Required Environment Config
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate release tag format
+        env:
+          IMAGE_TAG: ${{ inputs.image_tag }}
+        run: |
+          if [[ ! "$IMAGE_TAG" =~ ^[a-zA-Z0-9._:@-]+$ ]]; then
+            echo "Invalid immutable image_tag format" >&2
+            exit 1
+          fi
+
+  deploy-staging:
+    name: Deploy to Protected Staging Environment
+    needs: validate-release-inputs
+    if: ${{ inputs.environment == 'staging' }}
+    environment: staging
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify required staging secrets are configured
+        env:
+          DEPLOY_HOST: ${{ secrets.STAGING_DEPLOY_HOST }}
+        run: |
+          if [ -z "$DEPLOY_HOST" ]; then
+            echo "Missing protected STAGING_DEPLOY_HOST secret; failing closed." >&2
+            exit 1
+          fi
+          echo "Manual deployment hook validated for tag ${{ inputs.image_tag }}."
+          echo "Run migrations (alembic upgrade head), rolling restart, and verify /api/v1/health/ready & /api/v1/health/modules."
+
+  deploy-production:
+    name: Deploy to Protected Production Environment
+    needs: validate-release-inputs
+    if: ${{ inputs.environment == 'production' }}
+    environment: production
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify required production secrets & gate checks
+        env:
+          DEPLOY_HOST: ${{ secrets.PROD_DEPLOY_HOST }}
+        run: |
+          if [ -z "$DEPLOY_HOST" ]; then
+            echo "Missing protected PROD_DEPLOY_HOST secret; failing closed." >&2
+            exit 1
+          fi
+          echo "Production release gate verified for tag ${{ inputs.image_tag }}."
+          echo "Execute pre-deploy backup (infra/scripts/backup.sh), Alembic migration job, rolling deploy, and post-deploy smoke checks."

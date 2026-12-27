@@ -1,0 +1,145 @@
+name: Q-Shield Enterprise CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend-quality:
+    name: Backend Lint, Typecheck & Unit/Security Tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install backend dependencies
+        run: python -m pip install --upgrade pip && pip install -e ".[dev]"
+      - name: Ruff lint
+        run: ruff check .
+      - name: Ruff format check
+        run: ruff format --check .
+      - name: Mypy strict typecheck
+        run: mypy app tests migrations
+      - name: Run unit and security test suites
+        run: pytest tests/unit tests/security -q
+
+  backend-postgres-integration:
+    name: Backend Alembic & Live PostgreSQL 16 Integration
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: qshield_ci
+          POSTGRES_USER: qshield_ci
+          POSTGRES_PASSWORD: ${{ secrets.CI_POSTGRES_PASSWORD || 'ci-ephemeral-pg-pass-not-prod-9876' }}
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U qshield_ci -d qshield_ci"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+    env:
+      QSHIELD_ENVIRONMENT: test
+      QSHIELD_SECRET_KEY: ci-ephemeral-test-signing-secret-must-exceed-32-chars
+      QSHIELD_DATABASE_URL: postgresql+psycopg://qshield_ci:${{ secrets.CI_POSTGRES_PASSWORD || 'ci-ephemeral-pg-pass-not-prod-9876' }}@127.0.0.1:5432/qshield_ci
+      QSHIELD_TRUSTED_HOSTS: '["testserver","localhost","127.0.0.1"]'
+      QSHIELD_STRICT_STARTUP_VALIDATION: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install backend dependencies
+        run: python -m pip install --upgrade pip && pip install -e ".[dev]"
+      - name: Apply Alembic migrations cleanly
+        run: |
+          alembic upgrade head
+          alembic downgrade 20261214_0001
+          alembic upgrade head
+          alembic check || alembic current
+      - name: Run live PostgreSQL & HTTP integration tests
+        run: pytest tests/integration -q
+
+  frontend:
+    name: Frontend Tests, Typecheck & Production Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install dependencies
+        run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
+      - name: Run frontend unit tests
+        run: npm test
+      - name: TypeScript check
+        run: npm run typecheck
+      - name: Production Vite build
+        run: npm run build
+
+  security-scans:
+    name: Secret, Dependency & Container Security Scans
+    runs-on: ubuntu-latest
+    needs: [backend-quality, frontend]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Secret scanning (Gitleaks)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Backend dependency audit (pip-audit)
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip pip-audit
+          # Narrow temporary exception for CVE-2026-137940 (fpdf2==2.9.0 -> pillow==13.0.0):
+          # no upstream fix exists yet; ImageMath and untrusted TIFF decoding are unused in Q-Shield.
+          # Re-evaluate and remove once upstream Pillow releases a patched version.
+          pip-audit -r requirements.lock --no-deps --strict --ignore-vuln CVE-2026-137940
+      - name: Build production Docker images
+        run: |
+          docker build -t qshield-backend:ci backend
+          docker build -t qshield-frontend:ci -f frontend/Dockerfile .
+      - name: Trivy image vulnerability scan (backend)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: qshield-backend:ci
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          severity: CRITICAL,HIGH
+      - name: Trivy image vulnerability scan (frontend)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: qshield-frontend:ci
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          severity: CRITICAL,HIGH

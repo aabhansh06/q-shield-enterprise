@@ -1,0 +1,21 @@
+# Prometheus scrape configuration template for Q-Shield Enterprise
+# Provision an RS256 service-account token carrying `observability:metrics:read`
+# at /etc/prometheus/qshield_metrics_token (0400) before enabling.
+
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: qshield-enterprise-backend
+    metrics_path: /api/v1/observability/metrics
+    scheme: https
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/qshield_metrics_token
+    static_configs:
+      - targets:
+          - qshield.internal:443
+        labels:
+          service: qshield-enterprise
+          architecture: modular-monolith

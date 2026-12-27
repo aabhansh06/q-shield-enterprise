@@ -1,0 +1,79 @@
+[build-system]
+requires = ["setuptools>=75,<77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "q-shield-enterprise"
+version = "0.1.0"
+description = "Q-Shield Enterprise Quantum-Safe Security Assessment and Migration Platform backend"
+requires-python = ">=3.12"
+dependencies = [
+    "alembic>=1.14,<2",
+    "cryptography>=43,<52",
+    "fastapi>=0.115,<1",
+    "fpdf2>=2.8,<3",
+    "jsonschema>=4.23,<5",
+    "psycopg[binary]>=3.2,<4",
+    "pydantic>=2.10,<3",
+    "pydantic-settings>=2.6,<3",
+    "pyjwt[crypto]>=2.10,<3",
+    "sqlalchemy>=2.0,<3",
+    "uvicorn[standard]>=0.32,<1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "httpx>=0.28,<1",
+    "hypothesis>=6.115,<7",
+    "mypy>=1.13,<2",
+    "pytest>=8,<9",
+    "ruff>=0.8,<1",
+    "types-jsonschema>=4.23,<5",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["app*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+markers = [
+    "unit: Fast isolated unit tests",
+    "property: Hypothesis property-based tests",
+    "security: Security control and boundary tests",
+    "integration: API and database integration tests",
+]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["."]
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle errors
+    "F",    # pyflakes
+    "I",    # isort
+    "B",    # flake8-bugbear
+    "S",    # flake8-bandit security checks
+    "UP",   # pyupgrade
+    "SIM",  # flake8-simplify
+    "RUF",  # ruff-specific rules
+]
+ignore = [
+    "B008", # FastAPI Depends(...) in function signatures
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_unused_configs = true
+disallow_untyped_defs = true
+disallow_any_generics = true
+explicit_package_bases = true
+plugins = ["pydantic.mypy"]

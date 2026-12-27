@@ -1,0 +1,64 @@
+# Environment and secrets
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+*.jks
+*.keystore
+secrets/
+credentials/
+
+# Runtime data
+vault-data/
+postgres-data/
+redis-data/
+database-data/
+*.sqlite*
+*.db
+*.dump
+*.tar.gz.enc
+
+# Network captures and generated evidence
+*.pcap
+*.pcapng
+*.cap
+artifacts/
+reports/generated/
+evidence/raw/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.venv/
+venv/
+
+# Node.js
+node_modules/
+dist/
+build/
+.vite/
+*.tsbuildinfo
+
+# IDE and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Logs and temporary files
+*.log
+*.tmp
+*.bak
+
+# Allow public certificate files when explicitly named
+!**/*.public.pem
+!**/*.cert.pem

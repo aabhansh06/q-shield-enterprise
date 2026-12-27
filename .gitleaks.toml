@@ -1,0 +1,24 @@
+# Gitleaks v8 configuration extending the default ruleset across 100% of files (including tests/).
+# Intentionally avoids broad `paths` filters: only exact literal non-secret fixtures are matched.
+
+title = "Q-Shield Enterprise Gitleaks Configuration"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Standard IANA/NIST hybrid KEM identifier X25519MLKEM768 misclassified by generic-api-key"
+regexTarget = "secret"
+regexes = [
+    '''^X25519MLKEM768$''',
+]
+
+[[allowlists]]
+description = "Confirmed non-production CI/test literal strings and truncated invalid PEM header fixture"
+regexTarget = "secret"
+regexes = [
+    '''^ci-ephemeral-test-signing-secret-must-exceed-32-chars$''',
+    '''^ak_live_12345$''',
+    '''^tok_live_987654$''',
+    '''^-----BEGIN PRIVATE KEY-----\\nMIIEvgIBADANBgkqh",\s+"-----BEGIN RSA PRIVATE KEY-----\\nMIIEowIBAAKCAQ",\s+"-----BEGIN EC PRIVATE KEY-----$''',
+]
