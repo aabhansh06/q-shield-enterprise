@@ -128,7 +128,7 @@ jobs:
           docker build -t qshield-backend:ci backend
           docker build -t qshield-frontend:ci -f frontend/Dockerfile .
       - name: Trivy image vulnerability scan (backend)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: qshield-backend:ci
           format: table
@@ -136,7 +136,7 @@ jobs:
           ignore-unfixed: true
           severity: CRITICAL,HIGH
       - name: Trivy image vulnerability scan (frontend)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: qshield-frontend:ci
           format: table
